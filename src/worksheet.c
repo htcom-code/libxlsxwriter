@@ -2792,8 +2792,6 @@ _worksheet_write_print_options(lxw_worksheet *self)
 STATIC void
 _write_row(lxw_worksheet *self, lxw_row *row, char *spans)
 {
-    struct xml_attribute_list attributes;
-    struct xml_attribute *attribute;
     int32_t xf_index = 0;
     double height;
 
@@ -2806,42 +2804,41 @@ _write_row(lxw_worksheet *self, lxw_row *row, char *spans)
     else
         height = self->default_row_height;
 
-    LXW_INIT_ATTRIBUTES();
-    LXW_PUSH_ATTRIBUTES_INT("r", row->row_num + 1);
+    /* Write the attributes directly, in the same order and format as an
+     * attribute list would. None of the values need escaping. */
+    fprintf(self->file, "<row r=\"%d\"", (int32_t) (row->row_num + 1));
 
     if (spans)
-        LXW_PUSH_ATTRIBUTES_STR("spans", spans);
+        fprintf(self->file, " spans=\"%s\"", spans);
 
     if (xf_index)
-        LXW_PUSH_ATTRIBUTES_INT("s", xf_index);
+        fprintf(self->file, " s=\"%d\"", xf_index);
 
     if (row->format)
-        LXW_PUSH_ATTRIBUTES_STR("customFormat", "1");
+        fputs(" customFormat=\"1\"", self->file);
 
-    if (height != LXW_DEF_ROW_HEIGHT)
-        LXW_PUSH_ATTRIBUTES_DBL("ht", height);
+    if (height != LXW_DEF_ROW_HEIGHT) {
+        char ht[LXW_ATTR_32];
+        lxw_sprintf_dbl(ht, height);
+        fprintf(self->file, " ht=\"%s\"", ht);
+    }
 
     if (row->hidden)
-        LXW_PUSH_ATTRIBUTES_STR("hidden", "1");
+        fputs(" hidden=\"1\"", self->file);
 
     if (height != LXW_DEF_ROW_HEIGHT)
-        LXW_PUSH_ATTRIBUTES_STR("customHeight", "1");
+        fputs(" customHeight=\"1\"", self->file);
 
     if (row->level)
-        LXW_PUSH_ATTRIBUTES_INT("outlineLevel", row->level);
+        fprintf(self->file, " outlineLevel=\"%d\"", (int32_t) row->level);
 
     if (row->collapsed)
-        LXW_PUSH_ATTRIBUTES_STR("collapsed", "1");
+        fputs(" collapsed=\"1\"", self->file);
 
     if (self->excel_version == 2010)
-        LXW_PUSH_ATTRIBUTES_STR("x14ac:dyDescent", "0.25");
+        fputs(" x14ac:dyDescent=\"0.25\"", self->file);
 
-    if (!row->data_changed)
-        lxw_xml_empty_tag(self->file, "row", &attributes);
-    else
-        lxw_xml_start_tag(self->file, "row", &attributes);
-
-    LXW_FREE_ATTRIBUTES();
+    fputs(row->data_changed ? ">" : "/>", self->file);
 }
 
 /*
@@ -4714,6 +4711,17 @@ _write_cell(lxw_worksheet *self, lxw_cell *cell, lxw_format *row_format)
         return;
     }
 
+    /* Blank cells are common in merged ranges: write them directly. */
+    if (cell->type == BLANK_CELL) {
+        if (cell->format) {
+            if (style_index)
+                fprintf(self->file, "<c r=\"%s\" s=\"%d\"/>", range, style_index);
+            else
+                fprintf(self->file, "<c r=\"%s\"/>", range);
+        }
+        return;
+    }
+
     /* For other cell types use the general functions. */
     LXW_INIT_ATTRIBUTES();
     LXW_PUSH_ATTRIBUTES_STR("r", range);
@@ -5011,22 +5019,14 @@ STATIC void
 _worksheet_write_merge_cell(lxw_worksheet *self,
                             lxw_merged_range *merged_range)
 {
-
-    struct xml_attribute_list attributes;
-    struct xml_attribute *attribute;
     char ref[LXW_MAX_CELL_RANGE_LENGTH];
-
-    LXW_INIT_ATTRIBUTES();
 
     /* Convert the merge dimensions to a cell range. */
     lxw_rowcol_to_range(ref, merged_range->first_row, merged_range->first_col,
                         merged_range->last_row, merged_range->last_col);
 
-    LXW_PUSH_ATTRIBUTES_STR("ref", ref);
-
-    lxw_xml_empty_tag(self->file, "mergeCell", &attributes);
-
-    LXW_FREE_ATTRIBUTES();
+    /* A cell range needs no escaping. */
+    fprintf(self->file, "<mergeCell ref=\"%s\"/>", ref);
 }
 
 /*

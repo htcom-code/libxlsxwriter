@@ -1,0 +1,58 @@
+name: Bug report
+description: The library writes a wrong or unreadable file, crashes, leaks, or fails to build.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the htcom-code fork of libxlsxwriter. If the bug is also in
+        upstream `jmcnamara/libxlsxwriter` without the fork's changes, say so.
+
+        Do not attach files or data you may not share. A small program that
+        reproduces the problem is best.
+  - type: textarea
+    id: repro
+    attributes:
+      label: Program to reproduce
+      description: A short C program, and how you built it.
+      render: c
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Error output, Excel's repair message, or a crash backtrace, verbatim.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: "`git describe --tags --always` of the fork."
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and compiler
+      placeholder: "macOS 26 arm64, Apple clang 17 / Linux musl, gcc 14 / Emscripten 7.0.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: upstream
+    attributes:
+      label: Also in upstream?
+      options:
+        - Not checked
+        - "Yes"
+        - "No — only with the fork's changes"
+    validations:
+      required: true

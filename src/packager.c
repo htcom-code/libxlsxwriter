@@ -1,3 +1,5 @@
+/* fopencookie() needs _GNU_SOURCE on glibc. */
+#define _GNU_SOURCE
 /*****************************************************************************
  * packager - A library for assembling xml files into an Excel XLSX file.
  *
@@ -276,6 +278,106 @@ _write_workbook_file(lxw_packager *self)
     return LXW_NO_ERROR;
 }
 
+
+/*
+ * Stream each worksheet's XML straight into its zip member instead of
+ * writing it to a temporary file and compressing that afterwards. The member
+ * data is the same. This needs a custom FILE stream: funopen() on macOS and
+ * the BSDs, fopencookie() on glibc and musl. Other platforms, such as
+ * Windows, keep the temporary file.
+ */
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+    || defined(__OpenBSD__)
+#define LXW_USE_FUNOPEN
+#elif (defined(__linux__) && !defined(__ANDROID__)) || defined(__EMSCRIPTEN__)
+#define LXW_USE_FOPENCOOKIE
+#endif
+
+#if defined(LXW_USE_FUNOPEN) || defined(LXW_USE_FOPENCOOKIE)
+#define LXW_STREAM_WORKSHEETS
+#define LXW_STREAM_BUFFER_SIZE (1 << 20)
+
+#if defined(LXW_USE_FUNOPEN)
+static int
+_zip_stream_write(void *cookie, const char *buf, int size)
+{
+    if (size > 0
+        && zipWriteInFileInZip((zipFile) cookie, buf, (unsigned int) size) < 0)
+        return -1;
+    return size;
+}
+#else
+static ssize_t
+_zip_stream_write(void *cookie, const char *buf, size_t size)
+{
+    if (size
+        && zipWriteInFileInZip((zipFile) cookie, buf, (unsigned int) size) < 0)
+        return 0;
+    return (ssize_t) size;
+}
+#endif
+
+STATIC lxw_error
+_stream_worksheet_to_zip(lxw_packager *self, lxw_worksheet *worksheet,
+                         const char *filename)
+{
+    int16_t error;
+    int close_error;
+    char *stream_buffer;
+#if defined(LXW_USE_FOPENCOOKIE)
+    cookie_io_functions_t io = { NULL, _zip_stream_write, NULL, NULL };
+#endif
+
+    stream_buffer = malloc(LXW_STREAM_BUFFER_SIZE);
+    if (!stream_buffer)
+        return LXW_ERROR_MEMORY_MALLOC_FAILED;
+
+    error = zipOpenNewFileInZip4_64(self->zipfile,
+                                    filename,
+                                    &self->zipfile_info,
+                                    NULL, 0, NULL, 0, NULL,
+                                    Z_DEFLATED, Z_DEFAULT_COMPRESSION, 0,
+                                    -MAX_WBITS, DEF_MEM_LEVEL,
+                                    Z_DEFAULT_STRATEGY, NULL, 0, 0, 0,
+                                    self->use_zip64);
+    if (error != ZIP_OK) {
+        free(stream_buffer);
+        LXW_ERROR("Error adding member to zipfile");
+        RETURN_ON_ZIP_ERROR(error, LXW_ERROR_ZIP_FILE_ADD);
+    }
+
+#if defined(LXW_USE_FUNOPEN)
+    worksheet->file =
+        funopen(self->zipfile, NULL, _zip_stream_write, NULL, NULL);
+#else
+    worksheet->file = fopencookie(self->zipfile, "w", io);
+#endif
+    if (!worksheet->file) {
+        free(stream_buffer);
+        return LXW_ERROR_CREATING_TMPFILE;
+    }
+    setvbuf(worksheet->file, stream_buffer, _IOFBF, LXW_STREAM_BUFFER_SIZE);
+
+    lxw_worksheet_assemble_xml_file(worksheet);
+
+    close_error = fclose(worksheet->file);
+    worksheet->file = NULL;
+    free(stream_buffer);
+    if (close_error != 0) {
+        LXW_ERROR("Error in writing member in the zipfile");
+        return LXW_ERROR_ZIP_FILE_ADD;
+    }
+
+    error = zipCloseFileInZip(self->zipfile);
+    if (error != ZIP_OK) {
+        LXW_ERROR("Error in closing member in the zipfile");
+        RETURN_ON_ZIP_ERROR(error, LXW_ERROR_ZIP_FILE_ADD);
+    }
+
+    return LXW_NO_ERROR;
+}
+#endif /* LXW_STREAM_WORKSHEETS */
+
 /*
  * Write the worksheet files.
  */
@@ -286,8 +388,10 @@ _write_worksheet_files(lxw_packager *self)
     lxw_sheet *sheet;
     lxw_worksheet *worksheet;
     char sheetname[LXW_FILENAME_LENGTH] = { 0 };
+#ifndef LXW_STREAM_WORKSHEETS
     char *buffer = NULL;
     size_t buffer_size = 0;
+#endif
     uint32_t index = 1;
     lxw_error err;
 
@@ -303,6 +407,9 @@ _write_worksheet_files(lxw_packager *self)
         if (worksheet->optimize_row)
             lxw_worksheet_write_single_row(worksheet);
 
+#ifdef LXW_STREAM_WORKSHEETS
+        err = _stream_worksheet_to_zip(self, worksheet, sheetname);
+#else
         worksheet->file = lxw_get_filehandle(&buffer, &buffer_size,
                                              self->tmpdir);
         if (!worksheet->file)
@@ -314,6 +421,7 @@ _write_worksheet_files(lxw_packager *self)
                           sheetname);
         fclose(worksheet->file);
         free(buffer);
+#endif
         RETURN_ON_ERROR(err);
     }
 

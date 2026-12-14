@@ -126,7 +126,7 @@ lxw_rowcol_to_cell(char *cell_name, lxw_row_t row, lxw_col_t col)
     pos = strlen(cell_name);
 
     /* Add the row to the cell. */
-    lxw_snprintf(&cell_name[pos], LXW_MAX_ROW_NAME_LENGTH, "%d", ++row);
+    *lxw_put_int(&cell_name[pos], (int32_t) ++row) = '\0';
 }
 
 /*
@@ -149,7 +149,7 @@ lxw_rowcol_to_cell_abs(char *cell_name, lxw_row_t row, lxw_col_t col,
         cell_name[pos++] = '$';
 
     /* Add the row to the cell. */
-    lxw_snprintf(&cell_name[pos], LXW_MAX_ROW_NAME_LENGTH, "%d", ++row);
+    *lxw_put_int(&cell_name[pos], (int32_t) ++row) = '\0';
 }
 
 /*
@@ -918,3 +918,25 @@ lxw_fopen(const char *filename, const char *mode)
     return fopen(filename, mode);
 }
 #endif
+
+/*
+ * Write an integer in decimal, the same text as "%d", without the cost of
+ * snprintf(). Returns the end of the text, which is not NUL terminated.
+ */
+char *
+lxw_put_int(char *p, int32_t v)
+{
+    char tmp[12];
+    int n = 0;
+    uint32_t u = v < 0 ? (uint32_t) 0 - (uint32_t) v : (uint32_t) v;
+
+    if (v < 0)
+        *p++ = '-';
+    do {
+        tmp[n++] = (char) ('0' + u % 10);
+        u /= 10;
+    } while (u);
+    while (n)
+        *p++ = tmp[--n];
+    return p;
+}

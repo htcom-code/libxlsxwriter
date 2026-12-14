@@ -154,6 +154,10 @@ void lxw_col_to_name(char *col_name, lxw_col_t col_num, uint8_t absolute);
 
 void lxw_rowcol_to_cell(char *cell_name, lxw_row_t row, lxw_col_t col);
 
+/* Write an integer in decimal, the same text as "%d", at p. Returns the end
+ * of the text. The text is not NUL terminated. */
+char *lxw_put_int(char *p, int32_t v);
+
 void lxw_rowcol_to_cell_abs(char *cell_name,
                             lxw_row_t row,
                             lxw_col_t col, uint8_t abs_row, uint8_t abs_col);

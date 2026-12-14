@@ -4443,6 +4443,22 @@ mem_error:
  ****************************************************************************/
 
 /*
+ * The cell writers below build each tag in a buffer and write it with one
+ * fwrite(), instead of fprintf(), which parses its format string again for
+ * every cell. The output bytes are the same.
+ */
+#define LXW_PUT_LIT(p, lit) \
+    (memcpy((p), (lit), sizeof(lit) - 1), (p) + sizeof(lit) - 1)
+
+static char *
+_lxw_put_str(char *p, const char *s)
+{
+    size_t n = strlen(s);
+    memcpy(p, s, n);
+    return p + n;
+}
+
+/*
  * Write out a number worksheet cell. Doesn't use the xml functions as an
  * optimization in the inner cell writing loop.
  */
@@ -4462,14 +4478,20 @@ _write_number_cell(lxw_worksheet *self, char *range,
     else
         fprintf(self->file, "<c r=\"%s\"><v>%s</v></c>", range, data);
 #else
-    if (style_index)
-        fprintf(self->file,
-                "<c r=\"%s\" s=\"%d\"><v>%.16G</v></c>",
-                range, style_index, cell->u.number);
-    else
-        fprintf(self->file,
-                "<c r=\"%s\"><v>%.16G</v></c>", range, cell->u.number);
+    /* The number keeps the "%.16G" format. */
+    char buf[128];
+    char *p = buf;
 
+    p = LXW_PUT_LIT(p, "<c r=\"");
+    p = _lxw_put_str(p, range);
+    if (style_index) {
+        p = LXW_PUT_LIT(p, "\" s=\"");
+        p = lxw_put_int(p, style_index);
+    }
+    p = LXW_PUT_LIT(p, "\"><v>");
+    p += lxw_snprintf(p, LXW_ATTR_32, "%.16G", cell->u.number);
+    p = LXW_PUT_LIT(p, "</v></c>");
+    fwrite(buf, 1, (size_t) (p - buf), self->file);
 #endif
 }
 
@@ -4481,15 +4503,19 @@ STATIC void
 _write_string_cell(lxw_worksheet *self, char *range,
                    int32_t style_index, lxw_cell *cell)
 {
+    char buf[96];
+    char *p = buf;
 
-    if (style_index)
-        fprintf(self->file,
-                "<c r=\"%s\" s=\"%d\" t=\"s\"><v>%d</v></c>",
-                range, style_index, cell->u.string_id);
-    else
-        fprintf(self->file,
-                "<c r=\"%s\" t=\"s\"><v>%d</v></c>",
-                range, cell->u.string_id);
+    p = LXW_PUT_LIT(p, "<c r=\"");
+    p = _lxw_put_str(p, range);
+    if (style_index) {
+        p = LXW_PUT_LIT(p, "\" s=\"");
+        p = lxw_put_int(p, style_index);
+    }
+    p = LXW_PUT_LIT(p, "\" t=\"s\"><v>");
+    p = lxw_put_int(p, cell->u.string_id);
+    p = LXW_PUT_LIT(p, "</v></c>");
+    fwrite(buf, 1, (size_t) (p - buf), self->file);
 }
 
 /*
@@ -4714,10 +4740,17 @@ _write_cell(lxw_worksheet *self, lxw_cell *cell, lxw_format *row_format)
     /* Blank cells are common in merged ranges: write them directly. */
     if (cell->type == BLANK_CELL) {
         if (cell->format) {
-            if (style_index)
-                fprintf(self->file, "<c r=\"%s\" s=\"%d\"/>", range, style_index);
-            else
-                fprintf(self->file, "<c r=\"%s\"/>", range);
+            char buf[64];
+            char *p = buf;
+
+            p = LXW_PUT_LIT(p, "<c r=\"");
+            p = _lxw_put_str(p, range);
+            if (style_index) {
+                p = LXW_PUT_LIT(p, "\" s=\"");
+                p = lxw_put_int(p, style_index);
+            }
+            p = LXW_PUT_LIT(p, "\"/>");
+            fwrite(buf, 1, (size_t) (p - buf), self->file);
         }
         return;
     }
@@ -5020,13 +5053,18 @@ _worksheet_write_merge_cell(lxw_worksheet *self,
                             lxw_merged_range *merged_range)
 {
     char ref[LXW_MAX_CELL_RANGE_LENGTH];
+    char buf[LXW_MAX_CELL_RANGE_LENGTH + 24];
+    char *p = buf;
 
     /* Convert the merge dimensions to a cell range. */
     lxw_rowcol_to_range(ref, merged_range->first_row, merged_range->first_col,
                         merged_range->last_row, merged_range->last_col);
 
     /* A cell range needs no escaping. */
-    fprintf(self->file, "<mergeCell ref=\"%s\"/>", ref);
+    p = LXW_PUT_LIT(p, "<mergeCell ref=\"");
+    p = _lxw_put_str(p, ref);
+    p = LXW_PUT_LIT(p, "\"/>");
+    fwrite(buf, 1, (size_t) (p - buf), self->file);
 }
 
 /*

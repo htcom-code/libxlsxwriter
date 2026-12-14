@@ -1,0 +1,36 @@
+name: Feature request
+description: Propose a change to the library — a new API, a performance or memory change, or a build option.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What are you trying to do, and what is missing or slow today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The API or behaviour you would like. Add a short code example for API changes.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Measurements
+      description: For performance or memory work, a reproducible program and before/after numbers. Use synthetic data only.
+    validations:
+      required: false
+  - type: dropdown
+    id: upstream
+    attributes:
+      label: Upstream
+      description: Whether this should also be proposed to jmcnamara/libxlsxwriter. It can be decided later.
+      options:
+        - Undecided
+        - Propose upstream
+        - Fork only
+    validations:
+      required: true
